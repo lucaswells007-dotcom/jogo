@@ -11,24 +11,48 @@ LARGURA, ALTURA = GRID_X*TAMANHO, GRID_Y*TAMANHO
 POSICAO_INICIAL = (TAMANHO*4,TAMANHO*4)
 JANELA = pygame.display.set_mode((LARGURA, ALTURA))
 FPS = 100
+img_fruta_original = pygame.image.load("assets/apple.png").convert_alpha()  # keeps transparency
+img_fruta = pygame.transform.scale(img_fruta_original, (TAMANHO,TAMANHO))
+
+bg_orig = pygame.image.load("assets/fundo grama.jpg").convert()   # .convert() is fastest for opaque images
+bg = pygame.transform.smoothscale(bg_orig, JANELA.get_size())    # fit to window
+
 
 clock = pygame.time.Clock()
 
-def iniciar_jogo():
-    pygame.display.set_caption("primeiro jogo!")
 
-    cabeca,rabo,direcao,direcao_verdadeira = iniciar_cobra()
+velocidade_para_level_mapping = {
+    50:"1",
+    45:"2",
+    40:"3",
+    35:"4",
+    30:"5",
+    25:"6",
+    20:"7",
+    15:"8",
+    10:"9",
+    5:"10"
+}
+
+def iniciar_jogo(settings=None):
+    pygame.display.set_caption("primeiro jogo!")
+    parede_set = settings["parede"]
+    cabeca,rabo,direcao,direcao_verdadeira = iniciar_cobra(parede_set)
     direcao_verdadeira = "direita"
     fruta = criar_fruta(10,10)
 
     rodar = True
     contador_loop = 0
-    velocidade = 20
+    if settings["speed"]:
+        velocidade = settings["speed"]
+    else:
+        velocidade = 40
 
+    set_rabo = settings["rabo"]
+       
     posicao_invalida = False
-    tela_inicial = True
 
-    tem_fruta = False
+    pontuacao = 0 
 
     while rodar:
         for event in pygame.event.get():
@@ -39,54 +63,122 @@ def iniciar_jogo():
 
             
         tecla = pygame.key.get_pressed()
-    
-        JANELA.fill("black")
-        if tela_inicial:
-            criar_tela_inicial()
-            if tecla[pygame.K_RETURN]:
-                tela_inicial = False 
+
+        JANELA.blit(bg, (0, 0))
+
+        nivel = velocidade_para_level_mapping.get(velocidade,"n/a")
 
         if posicao_invalida:
             gameover_tela()
             
             if tecla[pygame.K_RETURN]:
-                posicao_invalida = False
-                cabeca,rabo,direcao,direcao_verdadeira = iniciar_cobra()
-                direcao_verdadeira = "direita"
-
-                if tem_fruta == False:
-                    fruta = criar_fruta(10,10)
-                    tem_fruta = True 
-
+                rodar = False 
+               
         else:
-            direcao_verdadeira,direcao,posicao_invalida = andar(tecla,cabeca,rabo,contador_loop,velocidade,direcao_verdadeira,direcao)  
-            desenhar_rabo(rabo)
-            pygame.draw.rect(JANELA, "blue", cabeca)
-            pygame.draw.rect(JANELA, "red", fruta)
+            direcao_verdadeira,direcao,posicao_invalida = andar(tecla,cabeca,rabo,contador_loop,velocidade,direcao_verdadeira,direcao,parede_set)  
+            desenhar_rabo(rabo,cabeca)
+            desenhar_cabeca(direcao_verdadeira,cabeca)
+            JANELA.blit(img_fruta,fruta)
+            mostrar_display(pontuacao,nivel)
             encostou_na_fruta = cabeca.colliderect(fruta)
             if encostou_na_fruta:
                 fruta = mexer_fruta(fruta,rabo)
                 acresentar_rabo(rabo,cabeca)
+                pontuacao += 1
+                velocidade,contador_loop = atualizar_velocidade(pontuacao, velocidade,contador_loop)
             encostou_rabo = cabeca.collideobjects(rabo)
             
             if encostou_rabo:
-                posicao_invalida = True                
+                
+                if set_rabo:
+                    posicao_invalida = True                
 
        
         pygame.display.flip()
         clock.tick(FPS)
-        if contador_loop == velocidade:
+        if contador_loop >= velocidade:
             contador_loop = 0
         contador_loop += 1
 
+def desenhar_cabeca(direcao, cabeca):
+    direcao_cabeca_img = {"direita": "assets\head_right.png",
+                          "esquerda":"assets\head_left.png" ,
+                          "cima": "assets\head_up.png",
+                          "baixo": "assets\head_down.png"
+                        }
+    cabeca_path = direcao_cabeca_img.get(direcao, "assets\head_right.png")
 
+    img_cabeca_original = pygame.image.load(cabeca_path).convert_alpha()  # keeps transparency
+    img_cabeca = pygame.transform.scale(img_cabeca_original, (TAMANHO,TAMANHO))
 
-def desenhar_rabo(rabo):
-    for segmento in rabo:
-        pygame.draw.rect(JANELA, "green",segmento)
+    JANELA.blit(img_cabeca,cabeca)
+    return
+
+def atualizar_velocidade(pontuacao, velocidade,contador_loop):
+
+    if pontuacao % 10 == 0:
+        if velocidade > 5 :
+            velocidade -= 5
+            contador_loop = velocidade
+    return velocidade, contador_loop
+
+def desenhar_rabo(rabo,cabeca):
+    segmento_frente = cabeca
+    for index,segmento in enumerate(rabo):
+        if index +1 < len(rabo):
+            segmento_traz = rabo[index+1]
+            posicao_frente = segmento_frente.topleft
+            posicao_atual = segmento.topleft
+            posicao_traz = segmento_traz.topleft
+            posicao_relativa_frente = tuple((a - b)//50 for a, b in zip(posicao_frente,posicao_atual))
+            posicao_relativa_traz = tuple((a - b)//50 for a, b in zip(posicao_traz,posicao_atual))
+            if index == 0 :
+                if (posicao_relativa_frente == (-1,0) and posicao_relativa_traz == (1,0)) or (posicao_relativa_frente == (1,0) and posicao_relativa_traz == (-1,0)):
+                    pygame.draw.rect(JANELA, "white",segmento)
+                else: 
+                    pygame.draw.rect(JANELA, "green",segmento)
+
+            else:          
+                pygame.draw.rect(JANELA, "green",segmento)
+                segmento_frente = segmento
+
+def retornar_img_segmento(posicao_relativa_frente, posicao_relativa_traz,segmento):
+    posicao_segmento_img = {"bottomleft": "assets/body_bottomleft.png",
+                          "bottomright":"assets/body_bottomright.png" ,
+                          "horizontal": "assets/body_horizontal.png",
+                          "topleft": "assets/body_topleft.png",
+                          "topright": "assets/body_topright.png",
+                          "vertical": "assets/body_vertical.png",
+                        }
+
+    if (posicao_relativa_frente == (-1,0) and posicao_relativa_traz == (1,0)) or (posicao_relativa_frente == (1,0) and posicao_relativa_traz == (-1,0)):
+        direcao = "horizontal"
+    
+    elif (posicao_relativa_frente == (0,-1) and posicao_relativa_traz == (0,1)) or (posicao_relativa_frente == (0,1) and posicao_relativa_traz == (0,-1)):
+        direcao = "vertical"
+
+    elif (posicao_relativa_frente == (-1,0) and posicao_relativa_traz == (0,-1)) or (posicao_relativa_frente == (0,-1) and posicao_relativa_traz == (-1,0)):
+        direcao = "bottomleft"
+
+    elif (posicao_relativa_frente == (0,-1) and posicao_relativa_traz == (1,0)) or (posicao_relativa_frente == (1,0) and posicao_relativa_traz == (0,-1)):
+        direcao = "bottomright"
+
+    elif (posicao_relativa_frente == (-1,0) and posicao_relativa_traz == (0,1)) or (posicao_relativa_frente == (0,1) and posicao_relativa_traz == (-1,0)):
+        direcao = "topleft"
+
+    elif (posicao_relativa_frente == (0,1) and posicao_relativa_traz == (1,0)) or (posicao_relativa_frente == (1,0) and posicao_relativa_traz == (0,1)):
+        direcao = "topright"
+# continuar daqui
+
+    cabeca_path = posicao_segmento_img.get(direcao, "assets\head_right.png")
+
+    img_cabeca_original = pygame.image.load(cabeca_path).convert_alpha()  # keeps transparency
+    img_cabeca = pygame.transform.scale(img_cabeca_original, (TAMANHO,TAMANHO))
+
+    JANELA.blit(img_cabeca,cabeca) 
 
 def criar_fruta(posicao_x,posicao_y):
-    fruta = pygame.Rect((posicao_x*TAMANHO,posicao_y*TAMANHO),(TAMANHO,TAMANHO))
+    fruta = img_fruta.get_rect(topleft=(posicao_x*TAMANHO,posicao_y*TAMANHO))
     return fruta
 
 def verificar_posicao_fruta (rabo):
@@ -122,21 +214,24 @@ def mexer_fruta(fruta,rabo):
 
 def acresentar_rabo(rabo,cabeca):
     if len(rabo) == 0:
-        parte_do_rabo = pygame.Rect(cabeca.topleft,(TAMANHO,TAMANHO))
+        left = cabeca.topleft[0] - TAMANHO
+        top = cabeca.topleft[1]
+        parte_do_rabo = pygame.Rect((left,top),(TAMANHO,TAMANHO))
 
     else:
-        pedaco_do_rabo = rabo[0]
+        pedaco_do_rabo = rabo[-1]
         parte_do_rabo = pygame.Rect(pedaco_do_rabo.topleft,(TAMANHO,TAMANHO))
         
     rabo.append(parte_do_rabo)
+
     return rabo
 
-def mover_cabeca(cabeca,direcao,rabo): 
+def mover_cabeca(cabeca,direcao,rabo,parede_set): 
     ultima_posicao = (cabeca.x,cabeca.y)
-
+                
     if direcao == "direita":
         cabeca.x += TAMANHO
-
+      
     if direcao == "esquerda":
         cabeca.x -= TAMANHO
 
@@ -146,6 +241,19 @@ def mover_cabeca(cabeca,direcao,rabo):
     if direcao == "baixo":
         cabeca.y += TAMANHO
 
+    if parede_set == False:
+        if cabeca.top < 0 : 
+            cabeca.y = ALTURA - TAMANHO
+
+        elif cabeca.bottom >  ALTURA: 
+            cabeca.y = 0
+
+        elif cabeca.left < 0 : 
+            cabeca.x = LARGURA - TAMANHO
+    
+        elif cabeca.right > LARGURA:
+            cabeca.x = 0 
+    
     for segmento in rabo :
         ultima_posicao_rabo = (segmento.x,segmento.y)
         segmento.x = ultima_posicao[0]
@@ -168,7 +276,7 @@ def parede(cabeca):
 
     return posicao_invalida
 
-def andar(tecla,cabeca,rabo,contador_loop,velocidade,direcao_verdadeira,direcao):
+def andar(tecla,cabeca,rabo,contador_loop,velocidade,direcao_verdadeira,direcao,parede_set):
     posicao_invalida = False
     if tecla[pygame.K_RIGHT] or tecla[pygame.K_d]:
         if direcao_verdadeira == "esquerda":
@@ -197,9 +305,12 @@ def andar(tecla,cabeca,rabo,contador_loop,velocidade,direcao_verdadeira,direcao)
             direcao = "baixo"    
 
     if (direcao is not None) and (contador_loop == velocidade):
-        mover_cabeca(cabeca,direcao,rabo)
+        mover_cabeca(cabeca,direcao,rabo,parede_set)
         direcao_verdadeira = direcao
-        posicao_invalida = parede(cabeca)
+        if parede_set:
+            posicao_invalida = parede(cabeca)
+        else:
+            posicao_invalida = False
 
     return direcao_verdadeira,direcao,posicao_invalida
      
@@ -211,23 +322,24 @@ def gameover_tela() :
     JANELA.blit(texto_gameover, text_gameover_centro)
     JANELA.blit(texto_jogue_novamente,(150,400))
 
-def iniciar_cobra() :
+def iniciar_cobra(parede_set) :
     cabeca = pygame.Rect(POSICAO_INICIAL,(TAMANHO,TAMANHO))
     rabo = []
-    acresentar_rabo(rabo,cabeca)
-    acresentar_rabo(rabo,cabeca)
-    mover_cabeca(cabeca,"direita",rabo)
-    mover_cabeca(cabeca,"direita",rabo)
+    rabo = acresentar_rabo(rabo,cabeca)
+    rabo = acresentar_rabo(rabo,cabeca)
+    rabo = acresentar_rabo(rabo,cabeca)
+
+    mover_cabeca(cabeca,"direita",rabo,parede_set)
+    mover_cabeca(cabeca,"direita",rabo,parede_set)
     direcao = None
     direcao_verdadeira = direcao
 
     return cabeca,rabo,direcao,direcao_verdadeira
 
-def criar_tela_inicial():
-    texto_gameover = my_font.render('INICIAR JOGO APERTE', False, (255, 0, 0))
-    texto_jogue_novamente = my_font.render('APERTE ENTER PARA COMEÇAR', False, (255, 0, 0))
-    text_gameover_centro = texto_gameover.get_rect(center=(ALTURA//2, LARGURA//2))
-    JANELA.blit(texto_gameover, text_gameover_centro)
-    JANELA.blit(texto_jogue_novamente,(150,400))
+def mostrar_display(pontuacao,nivel) :
 
-        
+    texto_pontuacao = my_font.render(f'Score: {pontuacao}', False, (255, 255, 255))
+    JANELA.blit(texto_pontuacao, (600,10))
+
+    texto_nivel = my_font.render(f'Nivel: {nivel}', False, (255, 255, 255))
+    JANELA.blit(texto_nivel, (610,40))
